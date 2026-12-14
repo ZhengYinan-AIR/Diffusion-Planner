@@ -1,4 +1,5 @@
 import math
+import os
 import torch
 import torch.nn as nn
 from timm.models.layers import Mlp
@@ -35,6 +36,9 @@ class Decoder(nn.Module):
         self._observation_normalizer: ObservationNormalizer = config.observation_normalizer
         
         self._guidance_fn = config.guidance_fn
+        self._guidance_scale = getattr(config, "guidance_scale", 0.5)
+        self._guidance_type = getattr(config, "guidance_type", None)
+        self._diffusion_steps = getattr(config, "diffusion_steps", 10)
         
     @property
     def sde(self):
@@ -102,13 +106,26 @@ class Decoder(nn.Module):
                 }
         else:
             # [B, 1 + predicted_neighbor_num, (1 + V_future) * 4]
-            xT = torch.cat([current_states[:, :, None], torch.randn(B, P, self._future_len, 4).to(current_states.device) * 0.5], dim=2).reshape(B, P, -1)
+            samp_seed = os.environ.get("PLAN_SAMP_SEED", "")
+            if samp_seed != "":
+                gen = torch.Generator(device=current_states.device).manual_seed(int(samp_seed))
+                noise = torch.randn(B, P, self._future_len, 4, generator=gen, device=current_states.device) * 0.5
+            else:
+                noise = torch.randn(B, P, self._future_len, 4, device=current_states.device) * 0.5
+            xT = torch.cat([current_states[:, :, None], noise], dim=2).reshape(B, P, -1)
 
             def initial_state_constraint(xt, t, step):
                 xt = xt.reshape(B, P, -1, 4)
                 xt[:, :, 0, :] = current_states
                 return xt.reshape(B, P, -1)
-            
+
+            guidance_scale = float(os.environ.get("PLAN_GUIDANCE_SCALE", self._guidance_scale))
+            diffusion_steps = int(os.environ.get("PLAN_DIFFUSION_STEPS", self._diffusion_steps))
+            if self._guidance_type is not None:
+                guidance_type = self._guidance_type
+            else:
+                guidance_type = "classifier" if (self._guidance_fn is not None and guidance_scale != 0.0) else "uncond"
+
             x0 = dpm_sampler(
                         self.dit,
                         xT,
@@ -117,6 +134,7 @@ class Decoder(nn.Module):
                             "route_lanes": route_lanes,
                             "neighbor_current_mask": neighbor_current_mask                            
                         },
+                        diffusion_steps=diffusion_steps,
                         dpm_solver_params={
                             "correcting_xt_fn":initial_state_constraint,
                         },
@@ -133,8 +151,8 @@ class Decoder(nn.Module):
                                 "observation_normalizer": self._observation_normalizer,
                                 "state_normalizer": self._state_normalizer
                             },
-                            "guidance_scale": 0.5,
-                            "guidance_type": "classifier" if self._guidance_fn is not None else "uncond"
+                            "guidance_scale": guidance_scale,
+                            "guidance_type": guidance_type
                         },
                 )
             x0 = self._state_normalizer.inverse(x0.reshape(B, P, -1, 4))[:, :, 1:]
