@@ -1,9 +1,10 @@
 # Diffusion-Planner: Inference-Time Dynamics Guidance & Soft-Gated Temporal Ensembling
 
 > **Attribution**: Extended from the official [ZhengYinan-AIR/Diffusion-Planner](https://github.com/ZhengYinan-AIR/Diffusion-Planner) (ICLR 2025 Oral).  
-> Original upstream README is preserved in [README_upstream.md](README_upstream.md).
+> Original upstream README is preserved in [README_upstream.md](README_upstream.md).  
+> **Technical Deep-Dive**: [English Report](docs/closed_loop_guidance_te_report.md) | [中文详细技术报告](docs/closed_loop_guidance_te_report_zh.md)
 
-This repository implements **inference-time lateral/longitudinal dynamics classifier guidance**, **receding-horizon jitter diagnostics**, and **continuous soft-gated temporal ensembling** on top of `Diffusion-Planner`, with reproducible closed-loop benchmarks up to the **full 272-scenario nuPlan `test14-hard` split**.
+This repository investigates and solves a core closed-loop deployment bottleneck of diffusion-based motion planners: **receding-horizon resampling jitter vs. multi-modal phase-lag collisions**. Purely at inference time (**zero retraining**), we implement **composable lateral/longitudinal dynamics classifier guidance**, **receding-horizon jitter diagnostics**, and **continuous soft-gated temporal ensembling**, validated progressively from N=3 mechanism ablation and N=56 4-arm ablation up to the **full 272-scenario nuPlan `test14-hard` benchmark**.
 
 ---
 

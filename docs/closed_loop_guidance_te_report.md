@@ -1,23 +1,82 @@
 # Closed-Loop Study: Dynamics Classifier Guidance & Soft-Gated Temporal Ensembling
 
-> Extended from [ZhengYinan-AIR/Diffusion-Planner](https://github.com/ZhengYinan-AIR/Diffusion-Planner) (ICLR 2025 Oral).  
-> All experiments use the official public checkpoint (`model.pth` / `args.json`) and public nuPlan `test14-hard` data on a single-GPU Ray evaluation pipeline.
+> **Language**: English | [中文详细技术报告](closed_loop_guidance_te_report_zh.md)  
+> **Attribution**: Extended from [ZhengYinan-AIR/Diffusion-Planner](https://github.com/ZhengYinan-AIR/Diffusion-Planner) (ICLR 2025 Oral).  
+> **Reproducibility**: All experiments use the official public checkpoint (`model.pth` / `args.json`) and public nuPlan `test14-hard` split on a single-GPU Ray closed-loop evaluation pipeline. Zero retraining is required; all extensions are config/env-gated and off by default.
 
-## 1. Motivation & Iterative Engineering Loop
+---
 
-While classifier guidance can smooth single-frame open-loop predictions (reducing lateral jerk `jy_p95` by ~15% at zero ADE cost), closed-loop execution exposes three coupled phenomena:
-1. **Receding-Horizon Resampling Jitter**: Condition drift across replan steps causes adjacent diffusion plans to diverge (~0.2 m over overlapping timestamps).
-2. **Phase Lag & Mode Averaging (Naive TE)**: Long-horizon uniform/slow-decay averaging (`h=8, d=0.3`) lags behind sudden evasive maneuvers and blends conflicting modes, causing collisions in interactive lane changes.
-3. **Gate-Reset Step Transient (Hard-Gated TE)**: Hard binary buffer clearing (`max_div > 1.0 m`) cures collisions, but switching instantaneously from blended to raw plans introduces a 1-frame jerk spike (`jerk_absmax +2.0%`, `comfort 0.8929 → 0.8750`).
+## 1. Background: What Problem Are We Solving?
 
-**Solution — Continuous Soft Adaptive Decay (`te_soft_gate`)**:
-For each cached historical plan $(s_i, P_i)$ with age $\Delta t_i = s_{\text{cur}} - s_i$ and near-term (2.0 s) overlap L2 divergence $d_i$, we weight it continuously by:
-$$w_i = \exp\big(-(m \cdot \Delta t_i + k \cdot d_i^2)\big)$$
-Small resampling jitter ($d_i \approx 0.15\text{ m}$) retains ~93% of its smoothing weight, while emergency mode switches ($d_i \ge 1.5\text{ m}$) smoothly decay toward zero ($<0.001$) with **no phase lag and no step discontinuity**.
+Diffusion-based motion planners (e.g., `Diffusion-Planner`) generate multi-modal future trajectories via iterative denoising (DPM-Solver++). While they excel at modeling complex, multi-modal urban driving behaviors, deploying a generative planner in **closed-loop receding-horizon control** (replanning at 10 Hz) exposes a fundamental gap between **single-frame open-loop accuracy** and **multi-step closed-loop ride quality & safety**:
 
-## 2. Experimental Results on nuPlan `test14-hard` (Non-Reactive)
+1. **Receding-Horizon Resampling Jitter**: At each replan step $t$, slight changes in ego state and surrounding agent observations cause the diffusion sampler to draw a slightly different trajectory sample (typically ~0.2 m divergence across overlapping future timestamps). Tracking these frame-to-frame fluctuations directly causes high-frequency steering and acceleration jitter.
+2. **Open-Loop vs. Closed-Loop Disconnect**: Classifier guidance can smooth a single predicted trajectory (e.g., reducing open-loop lateral jerk `jy_p95` by ~15% at zero ADE cost), yet in closed-loop simulation its effect can be diluted by the downstream tracker or interact adversely with safety-critical car-following/lane-change margins.
+3. **The Multi-Modal Blending Trap**: Standard Temporal Ensembling (averaging past and current trajectories) is well-known in robotic manipulation (e.g., ACT), but in autonomous driving, naive averaging across a sudden **mode switch** (e.g., deciding to abort a lane change or yield to a cut-in vehicle) produces an infeasible "in-between" trajectory and **phase lag**, directly causing collisions.
 
-### 2.1 Mechanism Ablation (N=3): Naive TE vs. Hard-Gated TE
+This project builds a complete **diagnostic → algorithm design → closed-loop ablation → full-benchmark verification** loop on top of `Diffusion-Planner` to solve these issues **purely at inference time (zero retraining)**.
+
+---
+
+## 2. System Architecture & Incremental Contributions
+
+```mermaid
+flowchart LR
+    A["nuPlan Closed-Loop State<br/>(Ego + Agents + HD Map)"] --> B["Diffusion-Planner Encoder<br/>(Frozen Upstream Weights)"]
+    B --> C["DiT Decoder + DPM-Solver++<br/>(10-Step Sampling)"]
+    G["[New] Composable Dynamics Guidance<br/>Lateral (ay, jy) & Longitudinal (ax, jx)<br/>Configurable Time Window [t_min, t_max]"] -.-> C
+    C --> D["Raw 8s Ego Trajectory<br/>(Local -> World Frame)"]
+    D --> E["[New] Soft-Gated Temporal Ensembling<br/>w_i = exp(-(m * age + k * div_i^2))<br/>World-Frame Buffer (h=3)"]
+    E --> F["nuPlan LQR Tracker &<br/>Kinematic Bicycle Model"]
+    F --> H["Closed-Loop Metrics<br/>(PDMS + 18 Continuous Dynamics)"]
+    F --> A
+```
+
+### What We Built Over Upstream
+
+| Module | Files Added / Modified | Engineering Purpose |
+| :--- | :--- | :--- |
+| **Inference-Time Dynamics Guidance** | [`lateral_dynamics.py`](../diffusion_planner/model/guidance/lateral_dynamics.py), [`longitudinal_dynamics.py`](../diffusion_planner/model/guidance/longitudinal_dynamics.py) | Differentiable Gaussian-smoothed linear surrogate gradients penalizing lateral acceleration/jerk ($a_y, j_y$) and asymmetric longitudinal acceleration (`1.8 / 3.4 m/s²`) & jerk |
+| **Composable Guidance Registry** | [`guidance_wrapper.py`](../diffusion_planner/model/guidance/guidance_wrapper.py), [`collision.py`](../diffusion_planner/model/guidance/collision.py) | Unified multi-guidance composition (`collision`, `lateral`, `longitudinal`), configurable continuous time window `guidance_time_window`, batch-safe masking without mutating upstream kwargs |
+| **Deterministic & Reproducible Controls** | [`decoder.py`](../diffusion_planner/model/module/decoder.py), [`config.py`](../diffusion_planner/utils/config.py) | Config-driven `guidance_scale` / `diffusion_steps`; env-gated `PLAN_SAMP_SEED`, `PLAN_GUIDANCE_SCALE`, `PLAN_DIFFUSION_STEPS` for controlled A/B testing |
+| **Soft-Gated Temporal Ensembling** | [`planner.py`](../diffusion_planner/planner/planner.py) | World-frame plan buffer with exponential decay (`PLAN_TEMPORAL_ENSEMBLE`), hard L2 mode-consistency gate (`PLAN_TE_GATE_THRESH`), **Continuous Soft Adaptive Decay** (`PLAN_TE_SOFT_GATE_K`), plus `PLAN_DUMP_DIR` and `PLAN_REPLAN_EVERY` |
+| **Closed-Loop Evaluation & Aggregation Suite** | [`run_test14hard_local.py`](../run_test14hard_local.py), [`compare_ab_results.py`](../compare_ab_results.py), [`aggregate_chunked_272.py`](../aggregate_chunked_272.py) | One-command Ray parallel runner, multi-arm comparator, and chunked 4×68 full-272 Macro/Micro + 18 continuous dynamics aggregator |
+
+---
+
+## 3. Four-Stage Iterative Engineering Story
+
+Rather than tuning hyperparameters blindly, every design upgrade was driven by **quantitative failure attribution** from the previous closed-loop experiment:
+
+### Stage 1 — Dynamics Classifier Guidance & Jitter Diagnostics
+- **Hypothesis**: Injecting differentiable lateral/longitudinal jerk penalties into the final denoising window ($t \in [0, 0.08]$) smooths trajectories without retraining.
+- **Observation**: Open-loop smoothness improved clearly, and in N=56 closed-loop tests `drivable_area_compliance` rose by `+1.79%` (`changing_lane: 0.200 → 0.400`), **but** fixed-weight guidance caused safety trade-offs in tight car-following (`following_lane_with_lead: 0.962 → 0.665`, overall `collisions: 0.8571 → 0.8393`).
+- **Takeaway**: Single-frame denoising guidance alone cannot eliminate **frame-to-frame resampling jitter** across replan steps, and over-constraining denoising gradients risks degrading safety margins.
+
+### Stage 2 — Naive Temporal Ensembling & Phase-Lag Collision Discovery (N=3)
+- **Hypothesis**: Blending historical and current trajectories in world coordinates should directly suppress replan-to-replan resampling jitter.
+- **Observation**: Naive long-horizon TE (`h=8, d=0.3`) lowered `jerk_p90` and `lon_acc_p90`, **but suffered catastrophic closed-loop collapse**: `score: 0.5410 → 0.3183`, `no_ego_at_fault_collisions: 1.0000 → 0.6667`.
+- **Root Cause**: Slow decay across 8 historical steps introduces severe **phase lag** and averages incompatible driving modes during evasive maneuvers.
+
+### Stage 3 — Hard Mode-Consistency Gating & Step-Transient Discovery (N=3 → N=56)
+- **Hypothesis**: Shortening history (`h=3, d=0.8`) and adding a hard L2 divergence gate (`gate=1.0m` over the near-term 2.0 s overlap, clearing the buffer on mode switches) will cure phase-lag collisions.
+- **Observation**:
+  - On N=3, collisions dropped back to zero (`1.0000`) while still cutting `jerk_p90 (-3.6%)` and `lon_acc_p90 (-7.5%)`.
+  - However, scaling to **N=56** exposed a subtle secondary defect: `jerk_absmax` increased (`1.3952 → 1.4237`, `+2.0%`) and `comfort` dropped (`0.8929 → 0.8750`).
+- **Root Cause**: **Gate-Reset Step Transient** — when divergence crosses `1.0 m`, instantaneously flushing the history buffer causes a 1-frame jump from a blended trajectory to a raw trajectory, creating an artificial jerk spike.
+
+### Stage 4 — Continuous Soft Adaptive Decay & Full 272-Scenario Validation
+- **Solution**: Replace binary cache clearing with a continuous **Soft Adaptive Decay** weight for each cached plan $(s_i, P_i)$ with step age $\Delta t_i = s_{\text{cur}} - s_i$ and near-term (2.0 s) overlap L2 divergence $d_i$:
+  $$w_i = \exp\big(-(m \cdot \Delta t_i + k \cdot d_i^2)\big), \quad m = 0.8,\; k = 3.0,\; h = 3$$
+- **Intuition**:
+  - **Normal resampling jitter** ($d_i \approx 0.15\text{ m}$): $\exp(-3.0 \times 0.15^2) \approx 0.935$ → retains ~93.5% smoothing weight.
+  - **Mode switch / evasive maneuver** ($d_i \ge 1.5\text{ m}$): $\exp(-3.0 \times 1.5^2) \approx 0.0012$ → smoothly decays to zero with **zero phase lag and zero 1-frame reset spike**.
+
+---
+
+## 4. Experimental Results on nuPlan `test14-hard` (Non-Reactive)
+
+### 4.1 Mechanism Ablation (N=3): Curing Phase-Lag Collisions
 
 | Metric | `baseline` | `lateral_guidance` | `te_naive` (`h=8, d=0.3`) | **`te_hard_gate` (`h=3, d=0.8, g=1.0m`)** |
 | :--- | :---: | :---: | :---: | :---: |
@@ -26,7 +85,7 @@ Small resampling jitter ($d_i \approx 0.15\text{ m}$) retains ~93% of its smooth
 | `jerk_p90_mean` (m/s³) | 0.2973 | 0.2976 | 0.2782 | **0.2866 (-3.6%)** |
 | `lon_acc_p90_mean` (m/s²) | 0.3086 | 0.3086 | 0.2453 | **0.2854 (-7.5%)** |
 
-### 2.2 Scaled 4-Arm Ablation (N=56, Covering All 14 Hard Scenario Types)
+### 4.2 Scaled 4-Arm Ablation (N=56, Covering All 14 Hard Scenario Types)
 
 | Metric | `baseline` | `lateral_guidance` (`0.007, [0, 0.08]`) | `te_hard_gate` (`h=3, d=0.8, g=1.0m`) | **`te_soft_gate` (`h=3, d=0.8, k=3.0`)** |
 | :--- | :---: | :---: | :---: | :---: |
@@ -40,9 +99,9 @@ Small resampling jitter ($d_i \approx 0.15\text{ m}$) retains ~93% of its smooth
 | `lon_acc_p95_mean` (m/s²) | 1.4162 | 1.4191 | 1.4135 | **1.4080** |
 | `yaw_rate_p95_mean` (rad/s) | 0.1346 | 0.1344 | 0.1338 | **0.1332** |
 
-### 2.3 Full `test14-hard` Benchmark (N=272/272, 100% Coverage)
+### 4.3 Full `test14-hard` Benchmark (N=272/272, 100% Split Coverage)
 
-To eliminate small-sample variance and verify generalization across the complete `test14-hard` split (272 unique scenarios across all 14 hard scenario types), we evaluated `baseline` vs. `te_soft_gate (h=3, d=0.8, k=3.0)` via 4 disjoint 68-scenario batches aggregated with [`aggregate_chunked_272.py`](../aggregate_chunked_272.py).
+To eliminate small-sample variance, we evaluated `baseline` vs. `te_soft_gate (h=3, d=0.8, k=3.0)` across all **272 unique scenarios** (4 disjoint 68-scenario batches aggregated via [`aggregate_chunked_272.py`](../aggregate_chunked_272.py)).
 
 #### Aggregator Metrics (Official nuPlan Macro-Average across 14 Types & Micro-Average across 272 Scenarios)
 
@@ -90,8 +149,13 @@ To eliminate small-sample variance and verify generalization across the complete
 | `starting_right_turn` | 20 | 0.688 (c=0.85) | 0.672 (c=0.85) | -0.016 |
 | `changing_lane` | 20 | 0.648 (c=0.80) | 0.597 (c=0.80) | -0.051 |
 
-## 3. Summary Conclusions & Failure-Mode Analysis
+---
 
-1. **Full-Split Validation (`N=272/272`)**: Across the complete `test14-hard` benchmark, `te_soft_gate` achieves **+1.55% comfort** (`0.9113 → 0.9268` Macro), **+0.54% collision avoidance** (`0.8785 → 0.8839` Macro), **+0.36% progress**, and **+0.11% overall PDMS** (`0.7617 → 0.7628` Macro), while **strictly reducing all 8 peak/p95 continuous dynamics metrics** (`jerk`, `lon_jerk`, `lon_acc`, `yaw_acc`, `yaw_rate`) at zero additional training cost.
-2. **Where Soft Gating Wins Most**: Dynamics-intensive and multi-agent interactive types gain substantially — `high_lateral_acceleration` (`+4.1%` score, `+5.0%` comfort), `behind_long_vehicle` (`+1.8%`), `low_magnitude_speed` (`+1.6%`), `following_lane_with_lead` (`+6.0%` comfort), and `near_multiple_vehicles` (`100%` comfort).
-3. **Identified Failure Mode & Future Work**: On the full 20-scenario `changing_lane` subset, a fixed spatial sensitivity $k=3.0$ shows a `-0.051` regression (contributing to 1 additional drivable-area violation out of 272 scenarios: `0.9571 → 0.9536`). During aggressive lane changes with multi-modal target lanes, small-divergence ($0.3\text{--}0.5\text{ m}$) historical plans straddling the lane boundary are still partially blended, slightly delaying lateral commitment. A natural next step is **maneuver-aware / lateral-velocity-conditioned gating** (scaling $k$ proportionally with predicted lateral velocity or steering rate).
+## 5. Key Conclusions & Future Work
+
+1. **Zero-Training Joint Gain on Full `test14-hard` (272/272)**: `te_soft_gate` simultaneously improves **comfort (+1.55% Macro)**, **collision avoidance (+0.54% Macro)**, **progress (+0.36% Macro)**, and **overall PDMS (+0.11% Macro)** while strictly reducing **all 8 peak and p95 continuous dynamics metrics** (`jerk`, `lon_jerk`, `lon_acc`, `yaw_acc`, `yaw_rate`).
+2. **Where Soft Gating Wins Most**: High-dynamics and dense multi-agent scenes gain most strongly — `high_lateral_acceleration (+4.1% score, +5.0% comfort)`, `behind_long_vehicle (+1.8%)`, `low_magnitude_speed (+1.6%)`, `following_lane_with_lead (+6.0% comfort)`, and `near_multiple_vehicles (100% comfort)`.
+3. **Honest Failure-Mode Analysis (`changing_lane`)**: On the full 20-scenario `changing_lane` subset, fixed $k=3.0$ regresses by `-0.051` (contributing to 1 additional drivable-area violation across 272 scenarios: `0.9571 → 0.9536`). During aggressive multi-modal lane changes, moderate-divergence ($0.3\text{--}0.5\text{ m}$) historical trajectories straddling the lane boundary still receive partial blending weight, slightly delaying lateral commitment.
+4. **Clear Next Directions**:
+   - **Maneuver-Aware / Lateral-Velocity-Conditioned Soft Gating**: Dynamically scale $k$ upward when predicted lateral velocity or steering rate indicates an active lane change.
+   - **Inference Acceleration & Deployment**: Export the DiT denoising backbone to ONNX / TensorRT FP16 and benchmark end-to-end latency vs. closed-loop numerical parity.
