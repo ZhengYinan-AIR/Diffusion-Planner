@@ -38,7 +38,8 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Run Diffusion-Planner test14-hard closed-loop evaluation locally.")
     parser.add_argument("--mode", choices=list(PLANNER_CONFIG_MAP.keys()), default="baseline")
     parser.add_argument("--challenge", choices=["closed_loop_nonreactive_agents", "closed_loop_reactive_agents"], default="closed_loop_nonreactive_agents")
-    parser.add_argument("--limit", type=int, default=5, help="Limit total scenarios (0 = full 272 test14-hard)")
+    parser.add_argument("--scenario-filter", type=str, default="test14-hard", help="Hydra scenario_filter name (e.g. test14-hard or test14-hard-part1)")
+    parser.add_argument("--limit", type=int, default=5, help="Limit total scenarios (0 = all scenarios in filter)")
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument("--worker", choices=["sequential", "ray_distributed"], default="sequential")
     parser.add_argument("--threads-per-node", type=int, default=4, help="Ray worker threads_per_node when using ray_distributed")
@@ -63,7 +64,8 @@ def parse_args():
     parser.add_argument("--temporal-ensemble", action="store_true", help="Enable world-frame weighted temporal ensembling")
     parser.add_argument("--te-decay", type=float, default=0.3, help="Exponential decay m for temporal ensembling")
     parser.add_argument("--te-history", type=int, default=8, help="History window length for temporal ensembling")
-    parser.add_argument("--te-gate-thresh", type=float, default=0.0, help="Mode-consistency L2 gate threshold in meters (0 = off)")
+    parser.add_argument("--te-gate-thresh", type=float, default=0.0, help="Hard mode-consistency L2 gate threshold in meters (0 = off)")
+    parser.add_argument("--te-soft-gate-k", type=float, default=0.0, help="Soft adaptive decay coefficient k in exp(-(m*age + k*div^2)) (0 = off)")
     parser.add_argument("--te-gate-horizon", type=int, default=20, help="Overlap steps for consistency gate (20 = 2.0s)")
     parser.add_argument("--replan-every", type=int, default=1, help="Replan every N steps (1 = every step)")
     parser.add_argument("--samp-seed", type=str, default="", help="Fixed initial noise seed (empty = random)")
@@ -100,6 +102,8 @@ def main():
         suffix_parts.append(f"te_d{args.te_decay}_h{args.te_history}")
         if args.te_gate_thresh > 0.0:
             suffix_parts.append(f"g{args.te_gate_thresh}")
+        if args.te_soft_gate_k > 0.0:
+            suffix_parts.append(f"sk{args.te_soft_gate_k}")
     if args.replan_every > 1:
         suffix_parts.append(f"replan{args.replan_every}")
     if args.samp_seed:
@@ -130,6 +134,7 @@ def main():
         env["PLAN_TE_DECAY"] = str(args.te_decay)
         env["PLAN_TE_HISTORY"] = str(args.te_history)
         env["PLAN_TE_GATE_THRESH"] = str(args.te_gate_thresh)
+        env["PLAN_TE_SOFT_GATE_K"] = str(args.te_soft_gate_k)
         env["PLAN_TE_GATE_HORIZON"] = str(args.te_gate_horizon)
     if args.dump_plan:
         dump_dir = os.path.join(args.exp_root, "plan_dump", f"{'_'.join(suffix_parts)}_{ts}")
@@ -153,7 +158,7 @@ def main():
         "scenario_builder=nuplan_challenge",
         f"scenario_builder.data_root={data_root_h}",
         f"scenario_builder.map_root={map_root_h}",
-        "scenario_filter=test14-hard",
+        f"scenario_filter={args.scenario_filter}",
         f"experiment_uid={exp_uid}",
         f"worker={args.worker}",
         "verbose=true",

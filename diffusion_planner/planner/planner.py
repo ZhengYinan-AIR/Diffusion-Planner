@@ -96,6 +96,7 @@ class DiffusionPlanner(AbstractPlanner):
         self._te_decay = float(os.environ.get("PLAN_TE_DECAY", "0.3"))
         self._te_history_len = max(1, int(os.environ.get("PLAN_TE_HISTORY", "8")))
         self._te_gate_thresh = float(os.environ.get("PLAN_TE_GATE_THRESH", "0.0"))
+        self._te_soft_gate_k = float(os.environ.get("PLAN_TE_SOFT_GATE_K", "0.0"))
         self._te_gate_horizon = max(1, int(os.environ.get("PLAN_TE_GATE_HORIZON", "20")))
         self._te_buffer: Deque[Tuple[int, np.ndarray]] = deque(maxlen=self._te_history_len)
         self._te_step_idx = 0
@@ -198,6 +199,20 @@ class DiffusionPlanner(AbstractPlanner):
         self._te_buffer.append((cur_step, cur_world))
         self._te_step_idx += 1
 
+        # Precompute per-entry soft adaptive decay penalties based on near-term divergence
+        entry_weights = []
+        for past_step, past_world in self._te_buffer:
+            age = cur_step - past_step
+            soft_penalty = 0.0
+            if self._te_soft_gate_k > 0.0 and age > 0:
+                overlap = min(self._te_gate_horizon, cur_world.shape[0], past_world.shape[0] - age)
+                if overlap > 0:
+                    diff_xy = cur_world[:overlap, :2] - past_world[age : age + overlap, :2]
+                    max_div = float(np.linalg.norm(diff_xy, axis=-1).max())
+                    soft_penalty = self._te_soft_gate_k * (max_div ** 2)
+            w = float(np.exp(-(self._te_decay * age + soft_penalty)))
+            entry_weights.append((past_step, past_world, w))
+
         T = predictions.shape[0]
         fused_world = np.zeros_like(cur_world)
 
@@ -209,11 +224,9 @@ class DiffusionPlanner(AbstractPlanner):
             cos_acc = 0.0
             sin_acc = 0.0
 
-            for past_step, past_world in self._te_buffer:
+            for past_step, past_world, w in entry_weights:
                 past_k = target_global_step - past_step - 1
                 if 0 <= past_k < past_world.shape[0]:
-                    age = cur_step - past_step
-                    w = float(np.exp(-self._te_decay * age))
                     px, py, ph = past_world[past_k]
                     x_acc += w * px
                     y_acc += w * py
