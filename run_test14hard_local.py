@@ -38,7 +38,8 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Run Diffusion-Planner test14-hard closed-loop evaluation locally.")
     parser.add_argument("--mode", choices=list(PLANNER_CONFIG_MAP.keys()), default="baseline")
     parser.add_argument("--challenge", choices=["closed_loop_nonreactive_agents", "closed_loop_reactive_agents"], default="closed_loop_nonreactive_agents")
-    parser.add_argument("--limit", type=int, default=5, help="Limit total scenarios (0 = full 272 test14-hard)")
+    parser.add_argument("--scenario-filter", type=str, default="test14-hard", help="Hydra scenario_filter name (e.g. test14-hard or test14-hard-part1)")
+    parser.add_argument("--limit", type=int, default=5, help="Limit total scenarios (0 = all scenarios in filter)")
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument("--worker", choices=["sequential", "ray_distributed"], default="sequential")
     parser.add_argument("--threads-per-node", type=int, default=4, help="Ray worker threads_per_node when using ray_distributed")
@@ -157,7 +158,7 @@ def main():
         "scenario_builder=nuplan_challenge",
         f"scenario_builder.data_root={data_root_h}",
         f"scenario_builder.map_root={map_root_h}",
-        "scenario_filter=test14-hard",
+        f"scenario_filter={args.scenario_filter}",
         f"experiment_uid={exp_uid}",
         f"worker={args.worker}",
         "verbose=true",
