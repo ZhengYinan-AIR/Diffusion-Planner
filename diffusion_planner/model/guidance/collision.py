@@ -67,7 +67,12 @@ def collision_guidance_fn(x, t, cond, inputs, *args, **kwargs) -> torch.Tensor:
     neighbor_current_mask = inputs["neighbor_current_mask"] # [B, Pn]
     
     x: torch.Tensor = x.reshape(B, P, -1, 4)
-    mask_diffusion_time = (t < 0.1 and t > 0.005)
+    time_window = kwargs.get("guidance_time_window", [0.005, 0.1])
+    t_flat = t.reshape(-1)
+    if time_window is None:
+        mask_diffusion_time = torch.ones_like(t_flat, dtype=torch.bool).view(-1, 1, 1, 1)
+    else:
+        mask_diffusion_time = ((t_flat > float(time_window[0])) & (t_flat < float(time_window[1]))).view(-1, 1, 1, 1)
     x = torch.where(mask_diffusion_time, x, x.detach())
     
     x = torch.cat([x[:, :, :, :2], 

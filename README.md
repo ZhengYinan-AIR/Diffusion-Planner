@@ -1,178 +1,81 @@
-<div align="center">
-<img src="./assets/img/diffusion_planner.png" width=100% style="vertical-align: bottom;">
-<h3>Diffusion-Based Planning for Autonomous Driving with Flexible Guidance</h3>
+# Diffusion-Planner: Inference-Time Dynamics Guidance & Soft-Gated Temporal Ensembling
 
-[Yinan Zheng](https://github.com/ZhengYinan-AIR)\*, [Ruiming Liang](https://github.com/LRMbbj)\*, Kexin Zheng\*, [Jinliang Zheng](https://github.com/2toinf), Liyuan Mao, [Jianxiong Li](https://facebear-ljx.github.io/), Weihao Gu, Rui Ai, [Shengbo Eben Li](https://scholar.google.com/citations?user=Dxiw1K8AAAAJ&hl=zh-CN), [Xianyuan Zhan](https://zhanzxy5.github.io/zhanxianyuan/), [Jingjing Liu](https://air.tsinghua.edu.cn/en/info/1046/1194.htm)
+> **Attribution**: Extended from the official [ZhengYinan-AIR/Diffusion-Planner](https://github.com/ZhengYinan-AIR/Diffusion-Planner) (ICLR 2025 Oral).  
+> Original upstream README is preserved in [README_upstream.md](README_upstream.md).  
+> **Technical Deep-Dive**: [English Report](docs/closed_loop_guidance_te_report.md) | [中文详细技术报告](docs/closed_loop_guidance_te_report_zh.md)
 
-
-[**[Arxiv]**](https://arxiv.org/pdf/2501.15564) [**[Project Page]**](https://zhengyinan-air.github.io/Diffusion-Planner/)
-
-International Conference on Learning Representation (ICLR), 2025
-
-🌟 **Oral Presentation (Notable-top-2%)**
-</div>
-
-The official implementation of **Diffusion Planner**, which **represents a pioneering effort in fully harnessing the power of diffusion models for high-performance motion planning, without overly relying on refinement**. Checkout our latest work [**Flow Planner (NeurIPS 2025)**](https://github.com/DiffusionAD/Flow-Planner), a learning-based framework with advanced interactive behavior modeling. Also checkout [**Hyper Diffusion Planner**](https://github.com/ZhengYinan-AIR/Hyper-Diffusion-Planner), where we unleash the potential of diffusion models for real vehicle deployment. When properly designed and trained, diffusion models can serve as effective and scalable solutions for complex real-world autonomous driving tasks.
-
-<div style="display: flex; justify-content: center; align-items: center; gap: 2%;">
-
-  <img src="./assets/gif/near_ped.gif" width="32%" alt="Video 1">
-
-  <img src="./assets/gif/unprotect_turn.gif" width="32%" alt="Video 2">
-
-  <img src="./assets/gif/multiple_vehicle.gif" width="32%" alt="Video 3">
-
-</div>
-
-## Table of Contents
-
-- [Methods](#methods)
-- [Closed-loop Performance on nuPlan](#closed-loop-performance-on-nuplan)
-   - [Learning-based Methods](#learning-based-methods)
-   - [Rule-based / Hybrid Methods](#rule-based-hybrid-methods)
-   - [Qualitative Results](#qualitative-results)
-- [Getting Started](#getting-started)
-  - [Closed-loop Evaluation](#closed-loop-evaluation)
-  - [Training](#training)
-
-
-## Methods
-
-**Diffusion Planner** leverages the expressive and flexible diffusion model to enhance autonomous planning:
-* DiT-based architecture focusing on the fusion of noised future vehicle trajectories and conditional information
-* Joint modeling of key participants' statuses, unifying motion prediction and closed-loop planning as future trajectory generation
-* Fast inference during diffusion sampling, achieving around 20Hz for real-time performance
-
-<image src="assets/img/architecture.png" width=100%>
-
-## Closed-loop Performance on nuPlan
-### Learning-based Methods
-
-
-| Methods                            | Val14 (NR) | Val14 \(R\) | Test14-hard (NR) | Test14-hard \(R\) | Test14 (NR) | Test14 \(R\) |
-| ---------------------------------- | ---------- | ----------- | ---------------- | ----------------- | ----------- | ------------ |
-| PDM-Open*                          | 53.53      | 54.24       | 33.51            | 35.83             | 52.81       | 57.23        |
-| UrbanDriver                        | 68.57      | 64.11       | 50.40            | 49.95             | 51.83       | 67.15        |
-| GameFormer w/o refine.             | 13.32      | 8.69        | 7.08             | 6.69              | 11.36       | 9.31         |
-| PlanTF                             | 84.72      | 76.95       | 69.70            | 61.61             | 85.62       | 79.58        |
-| PLUTO w/o refine.*                 | 88.89      | 78.11       | 70.03            | 59.74             | **89.90**   | 78.62        |
-| Diffusion-es w/o LLM               | 50.00      | -           | -                | -                 | -           | -            |
-| STR2-CPKS-800M w/o refine.*        | 65.16      | -           | 52.57            | -                 | 68.74       | -            |
-| Diffusion Planner (ours)           | **89.87**  | **82.80**   | **75.99**        | **69.22**         | **89.19**   | **82.93**    |
-
-*: Using pre-searched reference lines or additional proposals as model inputs provides prior knowledge.
+This repository investigates and solves a core closed-loop deployment bottleneck of diffusion-based motion planners: **receding-horizon resampling jitter vs. multi-modal phase-lag collisions**. Purely at inference time (**zero retraining**), we implement **composable lateral/longitudinal dynamics classifier guidance**, **receding-horizon jitter diagnostics**, and **continuous soft-gated temporal ensembling**, validated progressively from N=3 mechanism ablation and N=56 4-arm ablation up to the **full 272-scenario nuPlan `test14-hard` benchmark**.
 
 ---
 
-### Rule-based / Hybrid Methods
+## Core Contributions (Incremental Diff over Upstream)
 
-| Methods                              | Val14 (NR) | Val14 \(R\) | Test14-hard (NR) | Test14-hard \(R\) | Test14 (NR) | Test14 \(R\) |
-| ------------------------------------ | ---------- | ----------- | ---------------- | ----------------- | ----------- | ------------ |
-| **Expert (Log-replay)**              | 93.53      | 80.32       | **85.96**        | 68.80             | 94.03       | 75.86        |
-| IDM                                  | 75.60      | 77.33       | 56.15            | 62.26             | 70.39       | 74.42        |
-| PDM-Closed                           | 92.84      | 92.12       | 65.08            | 75.19             | 90.05       | 91.63        |
-| PDM-Hybrid                           | 92.77      | 92.11       | 65.99            | 76.07             | 90.10       | 91.28        |
-| GameFormer                           | 79.94      | 79.78       | 68.70            | 67.05             | 83.88       | 82.05        |
-| PLUTO                                | 92.88      | 76.88       | 80.08            | 76.88             | 92.23       | 90.29        |
-| Diffusion-es                         | 92.00      | -           | -                | -                 | -           | -            |
-| STR2-CPKS-800M                       | 93.91      | 92.51       | 77.54            | **82.02**         | -           | -            |
-| Diffusion Planner w/ refine (ours)   | **94.26**  | **92.90**   | 78.87            | **82.00**         | **94.80**   | **91.75**    |
+| Category | Modified / Added Files | Summary |
+| :--- | :--- | :--- |
+| **Dynamics Guidance** | [`lateral_dynamics.py`](diffusion_planner/model/guidance/lateral_dynamics.py), [`longitudinal_dynamics.py`](diffusion_planner/model/guidance/longitudinal_dynamics.py) | Gaussian-smoothed linear surrogate gradient for lateral ($a_y, j_y$) and asymmetric longitudinal comfort penalties |
+| **Composable Wrapper** | [`guidance_wrapper.py`](diffusion_planner/model/guidance/guidance_wrapper.py), [`collision.py`](diffusion_planner/model/guidance/collision.py) | Multi-guidance registry (`collision` / `lateral` / `longitudinal`), configurable continuous time window, batch-safe masking |
+| **Inference Controls** | [`decoder.py`](diffusion_planner/model/module/decoder.py), [`config.py`](diffusion_planner/utils/config.py) | Config-driven `guidance_scale` & `diffusion_steps`; env-gated `PLAN_SAMP_SEED`, `PLAN_GUIDANCE_SCALE`, `PLAN_DIFFUSION_STEPS` |
+| **Soft-Gated Temporal Ensembling** | [`planner.py`](diffusion_planner/planner/planner.py) | World-frame exponential-decay temporal ensembling with hard L2 gating (`PLAN_TE_GATE_THRESH`) and continuous **Soft Adaptive Decay** ($w = \exp(-(m \cdot \text{age} + k \cdot \text{div}^2))$, `PLAN_TE_SOFT_GATE_K`), plus `PLAN_DUMP_DIR` and `PLAN_REPLAN_EVERY` |
+| **Eval & Analysis Suite** | [`run_test14hard_local.py`](run_test14hard_local.py), [`compare_ab_results.py`](compare_ab_results.py), [`aggregate_chunked_272.py`](aggregate_chunked_272.py) | One-command `test14-hard` runner, multi-arm comparator, and chunked full-272 Macro/Micro + 18 continuous dynamics aggregator |
+| **Technical Report** | [`docs/closed_loop_guidance_te_report.md`](docs/closed_loop_guidance_te_report.md) | Mechanism ablation (N=3), 4-arm ablation (N=56), full 272/272 benchmark, and failure-mode attribution |
+
+All modifications are **config/env-gated and off by default**, preserving 100% backward compatibility with the upstream baseline.
 
 ---
 
-###  Qualitative Results
+## Highlight Results on nuPlan `test14-hard` (Non-Reactive, Single-GPU Ray Pipeline)
 
-<image src="assets/img/quality.png" width=100%>
+![Full 272-Scenario test14-hard Results](assets/img/test14hard_272_results.png)
 
-**Future trajectory generation visualization**. A frame from a challenging narrow road turning scenario in the closed-loop test, including the **future planning** of the ego vehicle (*PlanTF* and *PLUTO w/o refine.* showing multiple **candidate trajectories**), **predictions** for neighboring vehicles, and the **ground truth** ego trajectory.
+### 1. Full `test14-hard` Benchmark (N=272/272, 100% Coverage, Official Macro-Average)
+| Method | `score` | `comfort` | `collisions` | `progress` | `TTC` | `jerk_absmax` | `lon_jerk_absmax` | `yaw_acc_p95` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `baseline` | 0.7617 | 0.9113 | 0.8785 | 0.9815 | 0.7833 | 1.3824 | 1.6561 | 0.0880 |
+| **`te_soft_gate (h=3, d=0.8, k=3.0)`** | **0.7628 (+0.11%)** | **0.9268 (+1.55%)** | **0.8839 (+0.54%)** | **0.9851 (+0.36%)** | **0.7839 (+0.06%)** | **1.3776 (-0.35%)** | **1.6461 (-0.60%)** | **0.0868 (-1.36%)** |
 
+- **Comfort + Safety Joint Gain**: Improves full-split comfort by **+1.55%** and collision avoidance by **+0.54%** while strictly reducing all 8 peak/p95 dynamics metrics (strongest gains on `high_lateral_acceleration: +4.1%`, `behind_long_vehicle: +1.8%`, `low_magnitude_speed: +1.6%`, `near_multiple_vehicles: 100% comfort`).
 
-## Getting Started
+### 2. Scaled 4-Arm Ablation (N=56, All 14 Hard Scenario Types)
 
-- Setup the nuPlan dataset following the [offiical-doc](https://nuplan-devkit.readthedocs.io/en/latest/dataset_setup.html)
-- Setup conda environment
-```
-conda create -n diffusion_planner python=3.9
-conda activate diffusion_planner
+![Soft Adaptive Decay Mechanism and 4-Arm Ablation](assets/img/soft_gate_mechanism_ablation.png)
+| Method | `score` | `collisions` | `drivable` | `comfort` | `TTC` | `jerk_absmax` | `lon_acc_p95` | `yaw_rate_p95` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `baseline` | 0.7156 | **0.8571** | 0.9464 | 0.8929 | **0.7857** | 1.3952 | 1.4162 | 0.1346 |
+| `lateral_guidance (0.007, [0, 0.08])` | 0.7176 | 0.8393 | **0.9643** | 0.8929 | 0.7679 | 1.4021 | 1.4191 | 0.1344 |
+| `te_hard_gate (h=3, d=0.8, g=1.0m)` | 0.7133 | **0.8571** | 0.9464 | 0.8750 | **0.7857** | 1.4237 | 1.4135 | 0.1338 |
+| **`te_soft_gate (h=3, d=0.8, k=3.0)`** | **0.7356 (+2.00%)** | **0.8571** | **0.9643 (+1.79%)** | **0.9107 (+1.78%)** | **0.7857** | **1.3954** | **1.4080** | **0.1332** |
 
-# install nuplan-devkit
-git clone https://github.com/motional/nuplan-devkit.git && cd nuplan-devkit
-pip install -e .
-pip install -r requirements.txt
+### 3. Mechanism Ablation (N=3): Curing Phase-Lag Collisions in Temporal Ensembling
+| Method | `score` | `collisions` | `jerk_p90` | `lon_acc_p90` |
+| :--- | :---: | :---: | :---: | :---: |
+| `baseline` | 0.5410 | 1.0000 | 0.2973 | 0.3086 |
+| `te_naive (h=8, d=0.3)` | 0.3183 | 0.6667 | 0.2782 | 0.2453 |
+| **`te_hard_gate (h=3, d=0.8, gate=1.0m)`** | **0.5413** | **1.0000** | **0.2866 (-3.6%)** | **0.2854 (-7.5%)** |
 
-# setup diffusion_planner
-cd ..
-git clone https://github.com/ZhengYinan-AIR/Diffusion-Planner.git && cd Diffusion-Planner
-pip install -e .
-pip install -r requirements_torch.txt
-```
+See full tables, 14-scenario-type breakdown, and `changing_lane` failure-mode analysis in [`docs/closed_loop_guidance_te_report.md`](docs/closed_loop_guidance_te_report.md).
 
-### Closed-loop Evaluation
-- Download the model checkpoint from [Huggingface](https://huggingface.co/ZhengYinan2001/Diffusion-Planner) repository. Download, two files under `checkpoints` directory. 
+---
+
+## Quick Reproduction
+
 ```bash
+# 1. Download official checkpoint to ./checkpoints/
 mkdir -p checkpoints
-wget -P ./checkpoints https://huggingface.co/ZhengYinan2001/Diffusion-Planner/resolve/main/args.json
-wget -P ./checkpoints https://huggingface.co/ZhengYinan2001/Diffusion-Planner/resolve/main/model.pth
+curl -fL https://huggingface.co/ZhengYinan2001/Diffusion-Planner/resolve/main/args.json -o checkpoints/args.json
+curl -fL https://huggingface.co/ZhengYinan2001/Diffusion-Planner/resolve/main/model.pth -o checkpoints/model.pth
+
+# 2. Set nuPlan paths
+export NUPLAN_DEVKIT_ROOT=/path/to/nuplan-devkit
+export NUPLAN_DATA_ROOT=/path/to/nuplan_test14hard_dbs
+export NUPLAN_MAPS_ROOT=/path/to/nuplan_maps
+
+# 3. Run closed-loop comparison (Ray parallel on GPU)
+python run_test14hard_local.py --mode baseline --limit 56 --device cuda --worker ray_distributed --threads-per-node 6
+python run_test14hard_local.py --mode lateral  --limit 56 --device cuda --worker ray_distributed --threads-per-node 6
+python run_test14hard_local.py --mode baseline --limit 56 --device cuda --worker ray_distributed --threads-per-node 6 \
+    --temporal-ensemble --te-decay 0.8 --te-history 3 --te-soft-gate-k 3.0
+
+# 4. Compare single runs or aggregate chunked full-272 runs
+python compare_ab_results.py --per-type --run baseline:<exp_dir_1> --run te_soft_gate:<exp_dir_2>
+python aggregate_chunked_272.py --arm baseline_272:<p1>,<p2>,<p3>,<p4> --arm te_soft_272:<p1>,<p2>,<p3>,<p4>
 ```
-- Run the simulation
-1. Set up configuration in sim_diffusion_planner_runner.sh.
-2. Run
-```bash 
-bash sim_diffusion_planner_runner.sh
-```
-- Visualize the results
-1. Set up configuration in run_nuboard.ipynb.
-2. Launch Jupyter Notebook or JupyterLab to execute run_nuboard.ipynb.
-
-### Classifer Guidance Demo
-
-1. Set up configuration in sim_diffusion_planner_runner.sh.
-2. Run
-
-```bash
-bash sim_guidance_demo.sh
-```
-
-Further detail see [Classifier Guidance Doc](diffusion_planner/model/guidance/documentation_guidance.md)
-
-### Training
-- Preprocess the training data
-```bash
-chmod +x data_process.sh
-./data_process.sh
-```
-- Run the training code
-```bash
-chmod +x torch_run.sh
-./torch_run.sh
-```
-
-## To Do List
-
-The code is under cleaning and will be released gradually.
-
-- [x] e2e & real world vehicle ([**Hyper Diffusion Planner**](https://github.com/ZhengYinan-AIR/Hyper-Diffusion-Planner))
-- [ ] delivery vehicle dataset (government approval in progress)
-- [x] guidance tutorial
-- [x] data preprocess
-- [x] training code
-- [x] diffusion planner & checkpoint
-- [x] initial repo & paper
-
-
-## Bibtex
-
-If you find our code and paper can help, please cite our paper as:
-```
-@inproceedings{
-zheng2025diffusionbased,
-title={Diffusion-Based Planning for Autonomous Driving with Flexible Guidance},
-author={Yinan Zheng and Ruiming Liang and Kexin ZHENG and Jinliang Zheng and Liyuan Mao and Jianxiong Li and Weihao Gu and Rui Ai and Shengbo Eben Li and Xianyuan Zhan and Jingjing Liu},
-booktitle={The Thirteenth International Conference on Learning Representations},
-year={2025},
-url={https://openreview.net/forum?id=wM2sfVgMDH}
-}
-```
-
-## Acknowledgement
-Diffusion Planner is greatly inspired by the following outstanding contributions to the open-source community: [nuplan-devkit](https://github.com/motional/nuplan-devkit), [GameFormer-Planner](https://github.com/MCZhi/GameFormer-Planner), [tuplan_garage](https://github.com/autonomousvision/tuplan_garage), [planTF](https://github.com/jchengai/planTF), [pluto](https://github.com/jchengai/pluto), [StateTransformer](https://github.com/Tsinghua-MARS-Lab/StateTransformer), [DiT](https://github.com/facebookresearch/DiT), [dpm-solver](https://github.com/LuChengTHU/dpm-solver)

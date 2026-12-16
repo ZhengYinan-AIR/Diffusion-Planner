@@ -1,0 +1,37 @@
+diffusion_planner:
+  _target_: diffusion_planner.planner.planner.DiffusionPlanner
+  _convert_: "all"
+
+  config:
+    _target_: diffusion_planner.utils.config.Config
+    _convert_: "all"
+
+    args_file: ???
+    guidance_scale: 0.007
+    diffusion_steps: 10
+
+    guidance_fn:
+      _target_: diffusion_planner.model.guidance.guidance_wrapper.GuidanceWrapper
+      _convert_: "all"
+      guidance_fns:
+        - lateral
+      guidance_time_window: [0.0, 0.08]
+      lateral_scale: 1.0
+
+  ckpt_path: ???
+
+  past_trajectory_sampling:
+    _target_: nuplan.planning.simulation.trajectory.trajectory_sampling.TrajectorySampling
+    _convert_: "all"
+
+    num_poses: 20
+    time_horizon: 2
+
+  future_trajectory_sampling:
+    _target_: nuplan.planning.simulation.trajectory.trajectory_sampling.TrajectorySampling
+    _convert_: "all"
+
+    num_poses: 80
+    time_horizon: 8
+
+  device: cuda
