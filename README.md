@@ -25,6 +25,8 @@ All modifications are **config/env-gated and off by default**, preserving 100% b
 
 ## Highlight Results on nuPlan `test14-hard` (Non-Reactive, Single-GPU Ray Pipeline)
 
+![Full 272-Scenario test14-hard Results](assets/img/test14hard_272_results.png)
+
 ### 1. Full `test14-hard` Benchmark (N=272/272, 100% Coverage, Official Macro-Average)
 | Method | `score` | `comfort` | `collisions` | `progress` | `TTC` | `jerk_absmax` | `lon_jerk_absmax` | `yaw_acc_p95` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -34,6 +36,8 @@ All modifications are **config/env-gated and off by default**, preserving 100% b
 - **Comfort + Safety Joint Gain**: Improves full-split comfort by **+1.55%** and collision avoidance by **+0.54%** while strictly reducing all 8 peak/p95 dynamics metrics (strongest gains on `high_lateral_acceleration: +4.1%`, `behind_long_vehicle: +1.8%`, `low_magnitude_speed: +1.6%`, `near_multiple_vehicles: 100% comfort`).
 
 ### 2. Scaled 4-Arm Ablation (N=56, All 14 Hard Scenario Types)
+
+![Soft Adaptive Decay Mechanism and 4-Arm Ablation](assets/img/soft_gate_mechanism_ablation.png)
 | Method | `score` | `collisions` | `drivable` | `comfort` | `TTC` | `jerk_absmax` | `lon_acc_p95` | `yaw_rate_p95` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `baseline` | 0.7156 | **0.8571** | 0.9464 | 0.8929 | **0.7857** | 1.3952 | 1.4162 | 0.1346 |

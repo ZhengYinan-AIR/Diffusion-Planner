@@ -129,6 +129,8 @@ $$w_i = \exp\big(-(m \cdot \Delta t_i + k \cdot d_i^2)\big), \quad m = 0.8,\; k 
 
 **2. N=56 四臂消融对比（覆盖全部 14 类高难场景）**
 
+![连续软门控机制与四臂消融对比](../assets/img/soft_gate_mechanism_ablation.png)
+
 | 指标 | `baseline` | `lateral_guidance` (`0.007, [0, 0.08]`) | `te_hard_gate` (`h=3, d=0.8, g=1.0m`) | **`te_soft_gate` (`h=3, d=0.8, k=3.0`)** |
 | :--- | :---: | :---: | :---: | :---: |
 | **`score` (PDMS)** | 0.7156 | 0.7176 (+0.20%) | 0.7133 (-0.23%) | **0.7356 (+2.00%)** |
@@ -141,6 +143,8 @@ $$w_i = \exp\big(-(m \cdot \Delta t_i + k \cdot d_i^2)\big), \quad m = 0.8,\; k 
 | `yaw_rate_p95_mean` (rad/s) | 0.1346 | 0.1344 | 0.1338 | **0.1332** |
 
 **3. 全量 `test14-hard` 权威验证（N=272/272，100% 场景覆盖）**
+
+![全量 272 场景 test14-hard 评测结果](../assets/img/test14hard_272_results.png)
 
 为消除小样本方差，采用 4×68 互不重叠分片并行仿真 + [`aggregate_chunked_272.py`](../aggregate_chunked_272.py) 精确汇总全部 272 个唯一场景：
 

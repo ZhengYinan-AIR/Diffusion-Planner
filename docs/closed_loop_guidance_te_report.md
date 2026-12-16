@@ -93,6 +93,8 @@ retains ~93.5% smoothing weight under normal jitter ($d_i \approx 0.15\text{ m}$
 
 #### 4-Arm Ablation (N=56, All 14 Hard Scenario Types)
 
+![Soft Adaptive Decay Mechanism and 4-Arm Ablation](../assets/img/soft_gate_mechanism_ablation.png)
+
 | Metric | `baseline` | `lateral_guidance` (`0.007, [0, 0.08]`) | `te_hard_gate` (`h=3, d=0.8, g=1.0m`) | **`te_soft_gate` (`h=3, d=0.8, k=3.0`)** |
 | :--- | :---: | :---: | :---: | :---: |
 | **`score`** | 0.7156 | 0.7176 (+0.0020) | 0.7133 (-0.0023) | **0.7356 (+0.0200)** |
@@ -105,6 +107,8 @@ retains ~93.5% smoothing weight under normal jitter ($d_i \approx 0.15\text{ m}$
 | `yaw_rate_p95_mean` (rad/s) | 0.1346 | 0.1344 | 0.1338 | **0.1332** |
 
 #### Full `test14-hard` Benchmark (N=272/272, 100% Coverage via 4×68 Chunked Aggregation)
+
+![Full 272-Scenario test14-hard Results](../assets/img/test14hard_272_results.png)
 
 | Metric | `baseline` (Macro) | **`te_soft_gate` (Macro)** | `baseline` (Micro) | **`te_soft_gate` (Micro)** |
 | :--- | :---: | :---: | :---: | :---: |
